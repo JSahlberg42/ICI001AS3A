@@ -4,3 +4,4 @@
   roles:
     - ssh_hardening
     - unattended_upgrades
+    - harden_kernel_and_net
