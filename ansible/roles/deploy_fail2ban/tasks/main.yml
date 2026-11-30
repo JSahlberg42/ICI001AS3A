@@ -1,0 +1,27 @@
+---
+- name: Install and configure Fail2Ban
+  ansible.builtin.package:
+    name: fail2ban
+    state: present
+  notify: Restart Fail2Ban
+
+- name: Ensure Fail2Ban service is enabled and started
+  ansible.builtin.service:
+    name: fail2ban
+    enabled: true
+    state: started
+  notify: Restart Fail2Ban
+
+- name: Deploy Fail2Ban configuration
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.local
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [DEFAULT]
+      bantime = 3600
+      findtime = 600
+      maxretry = 5
+  notify: Restart Fail2Ban
+
