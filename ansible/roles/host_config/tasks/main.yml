@@ -30,3 +30,16 @@
     group: sudoless
     mode: '0664'  # -rw-rw-r-- owner and group can read and write, others can read
   become: true
+
+- name: Install ufw firewall
+  ansible.builtin.package:
+    name: ufw
+    state: present
+  become: true
+
+- name: Enable ufw firewall and allow inbound SSH
+  ansible.builtin.ufw:
+    state: enabled
+    rule: allow
+    name: OpenSSH
+  become: true

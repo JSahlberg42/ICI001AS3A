@@ -22,3 +22,10 @@
     name: inetutils-inetd
     state: started
     enabled: true
+
+- name: allow fingerd traffic through the firewall
+  become: true
+  ansible.builtin.ufw:
+    rule: allow
+    port: 79
+    proto: tcp

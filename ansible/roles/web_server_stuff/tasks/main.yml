@@ -36,3 +36,17 @@
     mode: '0775'
     group: gurus
   notify: restart nginx service
+
+- name: allow HTTP traffic through the firewall
+  become: true
+  ansible.builtin.ufw:
+    rule: allow
+    port: 80
+    proto: tcp
+
+- name: allow HTTPS traffic through the firewall
+  become: true
+  ansible.builtin.ufw:
+    rule: allow
+    port: 443
+    proto: tcp
