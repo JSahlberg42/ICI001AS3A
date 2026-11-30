@@ -1,0 +1,28 @@
+---
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Eliminate legacy network services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop:
+    - avahi-daemon
+    - cups
+    - rpcbind
+    - nfs-server
+    - samba
+    - telnet
+    - rsh-server
+    - rlogin
+    - talk
+    - xinetd
+    - ypbind
+    - rdist
+    - ypserv
+    - nis
+    - yp-tools
+  when: item in ansible_facts.services or (item + '.service') in ansible_facts.services
+  register: eliminate_legacy_network_services
+
