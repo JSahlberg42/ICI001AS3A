@@ -1,0 +1,60 @@
+---
+- name: Read effective sshd configuration
+  ansible.builtin.command: sshd -T
+  register: audit_sshd_raw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Parse effective sshd configuration
+  ansible.builtin.set_fact:
+    audit_sshd: >-
+      {%- set out = {} -%}
+      {%- for line in audit_sshd_raw.stdout_lines -%}
+      {%- set kv = line.split(' ', 1) -%}
+      {%- set _ = out.update({kv[0]: (kv[1] if kv | length > 1 else '')}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Record SSH findings
+  ansible.builtin.include_role:
+    name: audit_common
+    tasks_from: record
+  vars:
+    audit_checks:
+      - id: ssh.unreadable_config
+        severity: medium
+        failed: "{{ audit_sshd_raw.rc != 0 }}"
+        msg: "sshd -T failed: {{ audit_sshd_raw.stderr }}"
+      - id: ssh.root_login
+        severity: high
+        failed: "{{ audit_sshd_raw.rc == 0 and audit_sshd['permitrootlogin'] != 'no' }}"
+        msg: "PermitRootLogin is {{ audit_sshd['permitrootlogin'] | default('unset') }}, expected no"
+      - id: ssh.password_authentication
+        severity: high
+        failed: "{{ audit_sshd_raw.rc == 0 and audit_sshd['passwordauthentication'] != 'no' }}"
+        msg: PasswordAuthentication is enabled
+      - id: ssh.empty_passwords
+        severity: high
+        failed: "{{ audit_sshd_raw.rc == 0 and audit_sshd['permitemptypasswords'] != 'no' }}"
+        msg: PermitEmptyPasswords is enabled
+      - id: ssh.pubkey_disabled
+        severity: medium
+        failed: "{{ audit_sshd_raw.rc == 0 and audit_sshd['pubkeyauthentication'] != 'yes' }}"
+        msg: PubkeyAuthentication is disabled
+      - id: ssh.permit_user_environment
+        severity: medium
+        failed: "{{ audit_sshd_raw.rc == 0 and audit_sshd['permituserenvironment'] != 'no' }}"
+        msg: PermitUserEnvironment is enabled
+      - id: ssh.cbc_ciphers
+        severity: medium
+        failed: "{{ audit_sshd_raw.rc == 0 and 'cbc' in audit_sshd['ciphers'] }}"
+        msg: "CBC ciphers are enabled: {{ audit_sshd['ciphers'] | default('') }}"
+      - id: ssh.x11_forwarding
+        severity: low
+        failed: "{{ audit_sshd_raw.rc == 0 and audit_sshd['x11forwarding'] != 'no' }}"
+        msg: X11Forwarding is enabled
+      - id: ssh.max_auth_tries
+        severity: low
+        failed: "{{ audit_sshd_raw.rc == 0 and (audit_sshd['maxauthtries'] | int) > 4 }}"
+        msg: "MaxAuthTries is {{ audit_sshd['maxauthtries'] | default('unset') }}, expected 4 or less"

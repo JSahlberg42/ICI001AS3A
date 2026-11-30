@@ -1,0 +1,69 @@
+---
+- name: Query PostgreSQL settings
+  ansible.builtin.command: >-
+    runuser -u postgres -- psql -Atc
+    "select name || '=' || setting from pg_settings
+     where name in ('listen_addresses', 'ssl', 'password_encryption', 'data_directory', 'hba_file')"
+  register: audit_pg
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Parse PostgreSQL settings
+  ansible.builtin.set_fact:
+    audit_pg_settings: >-
+      {%- set out = {} -%}
+      {%- for line in audit_pg.stdout_lines -%}
+      {%- set kv = line.split('=', 1) -%}
+      {%- set _ = out.update({kv[0]: kv[1]}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Read pg_hba.conf
+  ansible.builtin.shell: grep -vE '^\s*(#|$)' {{ audit_pg_settings['hba_file'] }}
+  register: audit_pg_hba
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: audit_pg.rc == 0
+
+- name: Stat PostgreSQL data directory
+  ansible.builtin.stat:
+    path: "{{ audit_pg_settings['data_directory'] }}"
+  register: audit_pg_data
+  when: audit_pg.rc == 0
+
+- name: Record database findings
+  ansible.builtin.include_role:
+    name: audit_common
+    tasks_from: record
+  vars:
+    audit_checks: >-
+      {%- set out = [] -%}
+      {%- set _ = out.append({'id': 'db.unreachable', 'severity': 'medium',
+          'failed': audit_pg.rc != 0, 'msg': 'Could not query PostgreSQL: ' ~ audit_pg.stderr}) -%}
+      {%- if audit_pg.rc == 0 -%}
+      {%- set _ = out.append({'id': 'db.listen_all', 'severity': 'medium',
+          'failed': audit_pg_settings['listen_addresses'] not in ['localhost', '127.0.0.1', ''],
+          'msg': 'PostgreSQL listens on ' ~ audit_pg_settings['listen_addresses']}) -%}
+      {%- set _ = out.append({'id': 'db.ssl_off', 'severity': 'low',
+          'failed': audit_pg_settings['ssl'] != 'on', 'msg': 'PostgreSQL ssl is off'}) -%}
+      {%- set _ = out.append({'id': 'db.weak_password_hash', 'severity': 'low',
+          'failed': audit_pg_settings['password_encryption'] != 'scram-sha-256',
+          'msg': 'password_encryption is ' ~ audit_pg_settings['password_encryption']}) -%}
+      {%- set _ = out.append({'id': 'db.data_directory_permissions', 'severity': 'high',
+          'failed': audit_pg_data.stat.wgrp or audit_pg_data.stat.roth or audit_pg_data.stat.woth or audit_pg_data.stat.xoth,
+          'msg': 'Data directory is mode ' ~ audit_pg_data.stat.mode ~ ', expected 0700 or 0750'}) -%}
+      {%- for line in audit_pg_hba.stdout_lines -%}
+      {%- set f = line.split() -%}
+      {%- if 'trust' in f[3:5] -%}
+      {%- set _ = out.append({'id': 'db.hba_trust', 'severity': 'high',
+          'failed': true, 'msg': 'pg_hba.conf uses trust authentication: ' ~ line}) -%}
+      {%- endif -%}
+      {%- if ('0.0.0.0/0' in f or '::/0' in f) -%}
+      {%- set _ = out.append({'id': 'db.hba_open', 'severity': 'high',
+          'failed': true, 'msg': 'pg_hba.conf allows any address: ' ~ line}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {{ out }}

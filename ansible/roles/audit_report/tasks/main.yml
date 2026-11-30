@@ -1,0 +1,66 @@
+---
+- name: Collect findings from all hosts
+  ansible.builtin.set_fact:
+    audit_all_findings: >-
+      {%- set out = [] -%}
+      {%- for h in groups['all'] if hostvars[h].audit_findings is defined -%}
+      {%- for f in hostvars[h].audit_findings -%}
+      {%- set _ = out.append({'severity': f.severity, 'host': f.host, 'id': f.id, 'msg': f.msg}) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {%- for h in groups['all'] if hostvars[h].audit_findings is not defined -%}
+      {%- set _ = out.append({'severity': 'high', 'host': h, 'id': 'audit.incomplete',
+          'msg': 'Audit did not complete on this host (unreachable or failed)'}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Order findings by severity
+  ansible.builtin.set_fact:
+    audit_sorted_findings: >-
+      {%- set out = [] -%}
+      {%- for sev in ['high', 'medium', 'low', 'info'] -%}
+      {%- for f in audit_all_findings | sort(attribute='id') | sort(attribute='host') if f.severity == sev -%}
+      {%- set _ = out.append(f) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    audit_blocking_severities: >-
+      {{ ['high', 'medium', 'low', 'info'][: (['high', 'medium', 'low', 'info'].index(audit_fail_on) + 1)] }}
+
+- name: Print findings
+  ansible.builtin.debug:
+    msg: >-
+      {%- set lines = [] -%}
+      {%- for f in audit_sorted_findings -%}
+      {%- set _ = lines.append('%-6s %-8s %-34s %s' | format(f.severity | upper, f.host, f.id, f.msg)) -%}
+      {%- endfor -%}
+      {{ lines }}
+
+- name: Print totals
+  ansible.builtin.debug:
+    msg: >-
+      {{ groups['all'] | length }} hosts audited:
+      {% for sev in ['high', 'medium', 'low', 'info'] %}
+      {{ audit_sorted_findings | selectattr('severity', 'equalto', sev) | list | length }} {{ sev }}{{ ',' if not loop.last }}
+      {% endfor %}
+
+- name: Write JSON report
+  ansible.builtin.copy:
+    content: "{{ audit_sorted_findings | to_nice_json }}\n"
+    dest: "{{ playbook_dir }}/../reports/audit-{{ ansible_facts['date_time']['iso8601_basic_short'] }}.json"
+    mode: '0644'
+  check_mode: false
+
+- name: Write Markdown report
+  ansible.builtin.template:
+    src: report.md.j2
+    dest: "{{ playbook_dir }}/../reports/audit-{{ ansible_facts['date_time']['iso8601_basic_short'] }}.md"
+    mode: '0644'
+  check_mode: false
+
+- name: Fail when findings reach the configured severity
+  ansible.builtin.fail:
+    msg: >-
+      {{ audit_sorted_findings | selectattr('severity', 'in', audit_blocking_severities) | list | length }}
+      finding(s) at severity {{ audit_fail_on }} or above, see reports/ for details
+  when: audit_sorted_findings | selectattr('severity', 'in', audit_blocking_severities) | list | length > 0

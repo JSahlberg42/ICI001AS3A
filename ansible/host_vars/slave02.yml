@@ -1,0 +1,10 @@
+---
+# slave02 is the only host that is allowed to run fingerd and inetd
+audit_allowed_legacy_packages:
+  - fingerd
+  - inetutils-inetd
+audit_allowed_ports:
+  - 22
+  - 68
+  - 546
+  - 79

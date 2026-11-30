@@ -1,0 +1,35 @@
+---
+- name: Dump effective nginx configuration
+  ansible.builtin.command: nginx -T
+  register: audit_nginx
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Record web server findings
+  ansible.builtin.include_role:
+    name: audit_common
+    tasks_from: record
+  vars:
+    audit_nginx_conf: "{{ audit_nginx.stdout | default('') }}{{ audit_nginx.stderr | default('') }}"
+    audit_checks:
+      - id: web.nginx_not_readable
+        severity: medium
+        failed: "{{ audit_nginx.rc != 0 }}"
+        msg: "nginx -T failed: {{ audit_nginx.stderr }}"
+      - id: web.runs_as_root
+        severity: high
+        failed: "{{ audit_nginx.rc == 0 and audit_nginx_conf is search('(?m)^\\s*user\\s+root\\b') }}"
+        msg: nginx workers run as root
+      - id: web.autoindex
+        severity: medium
+        failed: "{{ audit_nginx.rc == 0 and audit_nginx_conf is search('(?m)^\\s*autoindex\\s+on') }}"
+        msg: Directory listing (autoindex) is enabled
+      - id: web.server_tokens
+        severity: low
+        failed: "{{ audit_nginx.rc == 0 and audit_nginx_conf is not search('(?m)^\\s*server_tokens\\s+off') }}"
+        msg: nginx version is exposed, set server_tokens off
+      - id: web.no_tls
+        severity: low
+        failed: "{{ audit_nginx.rc == 0 and audit_nginx_conf is not search('(?m)^\\s*listen\\s+.*(443|ssl)') }}"
+        msg: nginx does not serve TLS

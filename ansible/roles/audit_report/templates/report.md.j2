@@ -1,0 +1,9 @@
+# Debian 13 audit report ({{ ansible_facts['date_time']['iso8601'] }})
+
+Failing severity: {{ audit_fail_on }}
+
+| Severity | Host | Check | Message |
+|---|---|---|---|
+{% for f in audit_sorted_findings %}
+| {{ f.severity }} | {{ f.host }} | {{ f.id }} | {{ f.msg | replace('|', '\\|') }} |
+{% endfor %}

@@ -1,0 +1,122 @@
+---
+# Lowest severity that makes the audit playbook exit non-zero: info, low, medium or high
+audit_fail_on: high
+
+# Only these paths are scanned by find-based checks
+audit_scan_paths:
+  - /etc
+  - /home
+  - /root
+  - /opt
+  - /srv
+  - /tmp
+  - /usr/local
+  - /var/tmp
+  - /var/www
+audit_suid_scan_paths:
+  - /home
+  - /opt
+  - /srv
+  - /tmp
+  - /usr
+  - /var/tmp
+  - /var/www
+audit_max_reported_paths: 50
+
+# Accounts
+audit_allowed_nopasswd_principals:
+  - "%sudoless"
+audit_allowed_system_shell_users:
+  - postgres
+audit_nologin_shells:
+  - /usr/sbin/nologin
+  - /sbin/nologin
+  - /bin/false
+  - /usr/bin/false
+  - /bin/sync
+  - /sbin/halt
+  - /sbin/shutdown
+
+# SUID/SGID binaries (by basename) that a stock Debian 13 server is expected to have
+audit_allowed_suid_sgid:
+  - chage
+  - chfn
+  - chsh
+  - crontab
+  - dbus-daemon-launch-helper
+  - dotlockfile
+  - expiry
+  - fusermount3
+  - gpasswd
+  - mount
+  - newgrp
+  - pam_extrausers_chkpwd
+  - passwd
+  - ssh-agent
+  - ssh-keysign
+  - su
+  - sudo
+  - sudoedit
+  - umount
+  - unix_chkpwd
+  - wall
+  - write.ul
+
+# Network
+audit_allowed_ports:
+  - 22
+  - 68
+  - 546
+audit_loopback_prefixes:
+  - "127."
+  - "[::1]"
+audit_legacy_packages:
+  - avahi-daemon
+  - cups
+  - fingerd
+  - inetutils-inetd
+  - nfs-kernel-server
+  - nis
+  - openbsd-inetd
+  - rpcbind
+  - rsh-server
+  - samba
+  - talk
+  - telnetd
+  - tftpd-hpa
+  - xinetd
+  - ypbind-mt
+  - ypserv
+# Legacy packages that are allowed on a specific host (see host_vars)
+audit_allowed_legacy_packages: []
+
+# Packages that do not belong on a server
+audit_unwanted_packages:
+  - build-essential
+  - gcc
+  - gdb
+  - nmap
+  - tcpdump
+
+# File permission expectations: max_mode is the most permissive mode accepted
+audit_file_perms:
+  - { path: /etc/passwd, max_mode: '0644' }
+  - { path: /etc/group, max_mode: '0644' }
+  - { path: /etc/shadow, max_mode: '0640' }
+  - { path: /etc/gshadow, max_mode: '0640' }
+  - { path: /etc/sudoers, max_mode: '0440' }
+  - { path: /etc/ssh/sshd_config, max_mode: '0644' }
+  - { path: /boot/grub/grub.cfg, max_mode: '0644' }
+
+audit_sysctl_expectations:
+  - { key: kernel.randomize_va_space, allowed: ['2'], severity: medium }
+  - { key: kernel.kptr_restrict, allowed: ['1', '2'], severity: low }
+  - { key: kernel.dmesg_restrict, allowed: ['1'], severity: low }
+  - { key: net.ipv4.tcp_syncookies, allowed: ['1'], severity: low }
+  - { key: net.ipv4.ip_forward, allowed: ['0'], severity: medium }
+  - { key: net.ipv4.conf.all.accept_source_route, allowed: ['0'], severity: medium }
+  - { key: net.ipv4.conf.all.accept_redirects, allowed: ['0'], severity: medium }
+  - { key: net.ipv4.conf.all.send_redirects, allowed: ['0'], severity: medium }
+  - { key: net.ipv4.conf.all.rp_filter, allowed: ['1', '2'], severity: low }
+  - { key: fs.protected_hardlinks, allowed: ['1'], severity: medium }
+  - { key: fs.protected_symlinks, allowed: ['1'], severity: medium }

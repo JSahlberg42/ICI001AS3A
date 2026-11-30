@@ -1,0 +1,6 @@
+---
+audit_allowed_ports:
+  - 22
+  - 68
+  - 546
+  - 80

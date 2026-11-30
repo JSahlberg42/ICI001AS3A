@@ -1,0 +1,72 @@
+---
+- name: Find world-writable files and non-sticky world-writable directories
+  ansible.builtin.shell: >-
+    find {{ audit_scan_paths | join(' ') }} -xdev
+    \( -type f -perm -0002 \) -o \( -type d -perm -0002 ! -perm -1000 \)
+    2>/dev/null | head -n {{ audit_max_reported_paths }} || true
+  register: audit_world_writable
+  changed_when: false
+  check_mode: false
+
+- name: Find SUID and SGID files
+  ansible.builtin.shell: >-
+    find {{ audit_suid_scan_paths | join(' ') }} -xdev -type f \( -perm -4000 -o -perm -2000 \)
+    2>/dev/null || true
+  register: audit_suid
+  changed_when: false
+  check_mode: false
+
+- name: Find files without a valid owner or group
+  ansible.builtin.shell: >-
+    find {{ audit_scan_paths | join(' ') }} -xdev \( -nouser -o -nogroup \)
+    2>/dev/null | head -n {{ audit_max_reported_paths }} || true
+  register: audit_unowned
+  changed_when: false
+  check_mode: false
+
+- name: Find sensitive files with excessive permissions or wrong owner
+  ansible.builtin.command: >-
+    find {{ item.path }} -maxdepth 0 -type f
+    ( -perm /{{ '%04o' | format(511 - (item.max_mode | int(base=8))) }} -o ! -user root ) -printf '%p %m %u\n'
+  loop: "{{ audit_file_perms }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: audit_sensitive
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Record filesystem findings
+  ansible.builtin.include_role:
+    name: audit_common
+    tasks_from: record
+  vars:
+    audit_checks: >-
+      {%- set out = [] -%}
+      {%- for p in audit_world_writable.stdout_lines -%}
+      {%- set _ = out.append({'id': 'fs.world_writable', 'severity': 'high',
+          'failed': true, 'msg': p ~ ' is world-writable'}) -%}
+      {%- endfor -%}
+      {%- for p in audit_suid.stdout_lines if (p | basename) not in audit_allowed_suid_sgid -%}
+      {%- set _ = out.append({'id': 'fs.unexpected_suid_sgid', 'severity': 'medium',
+          'failed': true, 'msg': 'Unexpected SUID/SGID file ' ~ p}) -%}
+      {%- endfor -%}
+      {%- for p in audit_unowned.stdout_lines -%}
+      {%- set _ = out.append({'id': 'fs.unowned_file', 'severity': 'low',
+          'failed': true, 'msg': p ~ ' has no valid owner or group'}) -%}
+      {%- endfor -%}
+      {%- for r in audit_sensitive.results if r.stdout | length > 0 -%}
+      {%- set _ = out.append({'id': 'fs.sensitive_file_permissions', 'severity': 'high',
+          'failed': true, 'msg': r.item.path ~ ' has mode/owner ' ~ r.stdout.split()[1] ~ ' ' ~ r.stdout.split()[2]
+          ~ ', expected root and at most ' ~ r.item.max_mode}) -%}
+      {%- endfor -%}
+      {%- for m in ['/tmp', '/var/tmp', '/dev/shm'] -%}
+      {%- set mounted = ansible_facts['mounts'] | selectattr('mount', 'equalto', m) | list -%}
+      {%- if mounted | length > 0 -%}
+      {%- for opt in ['nodev', 'nosuid'] if opt not in mounted[0].options.split(',') -%}
+      {%- set _ = out.append({'id': 'fs.mount_options', 'severity': 'medium',
+          'failed': true, 'msg': m ~ ' is mounted without ' ~ opt}) -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ out }}

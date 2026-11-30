@@ -1,0 +1,54 @@
+---
+- name: List loaded audit rules
+  ansible.builtin.command: auditctl -l
+  register: audit_auditctl
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check persistent journal directory
+  ansible.builtin.stat:
+    path: /var/log/journal
+  register: audit_journal_dir
+
+- name: Check time synchronization
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: audit_ntp
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: List failed systemd units
+  ansible.builtin.command: systemctl --failed --no-legend --plain
+  register: audit_failed_units
+  changed_when: false
+  check_mode: false
+
+- name: Record logging and monitoring findings
+  ansible.builtin.include_role:
+    name: audit_common
+    tasks_from: record
+  vars:
+    audit_checks: >-
+      {%- set out = [] -%}
+      {%- set svc = ansible_facts.services -%}
+      {%- set _ = out.append({'id': 'log.auditd_not_running', 'severity': 'medium',
+          'failed': 'auditd' not in ansible_facts.packages or (svc['auditd.service'].state | default('')) != 'running',
+          'msg': 'auditd is not installed or not running'}) -%}
+      {%- set _ = out.append({'id': 'log.no_audit_rules', 'severity': 'low',
+          'failed': 'auditd' in ansible_facts.packages and 'No rules' in audit_auditctl.stdout,
+          'msg': 'auditd has no rules loaded'}) -%}
+      {%- set _ = out.append({'id': 'log.journal_not_persistent', 'severity': 'low',
+          'failed': not audit_journal_dir.stat.exists,
+          'msg': '/var/log/journal is missing, journald logs are lost on reboot'}) -%}
+      {%- set _ = out.append({'id': 'log.fail2ban_not_running', 'severity': 'medium',
+          'failed': 'fail2ban' not in ansible_facts.packages or (svc['fail2ban.service'].state | default('')) != 'running',
+          'msg': 'fail2ban is not installed or not running'}) -%}
+      {%- set _ = out.append({'id': 'log.time_not_synchronized', 'severity': 'low',
+          'failed': audit_ntp.stdout | trim != 'yes',
+          'msg': 'System clock is not NTP synchronized'}) -%}
+      {%- for line in audit_failed_units.stdout_lines -%}
+      {%- set _ = out.append({'id': 'log.failed_unit', 'severity': 'low',
+          'failed': true, 'msg': 'Failed systemd unit: ' ~ line.split()[0]}) -%}
+      {%- endfor -%}
+      {{ out }}

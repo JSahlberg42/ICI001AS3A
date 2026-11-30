@@ -1,0 +1,33 @@
+---
+# Read-only audit of the Debian 13 (trixie) servers. Exits non-zero when findings reach audit_fail_on.
+- name: Audit all servers
+  hosts: all
+  become: true
+  roles:
+    - { role: audit_common, tags: [always] }
+    - { role: audit_accounts, tags: [audit_accounts] }
+    - { role: audit_ssh, tags: [audit_ssh] }
+    - { role: audit_filesystem, tags: [audit_filesystem] }
+    - { role: audit_network, tags: [audit_network] }
+    - { role: audit_packages_updates, tags: [audit_packages_updates] }
+    - { role: audit_logging_monitoring, tags: [audit_logging_monitoring] }
+
+- name: Audit web servers
+  hosts: web_servers
+  become: true
+  roles:
+    - { role: audit_web, tags: [audit_web] }
+
+- name: Audit database servers
+  hosts: db_servers
+  become: true
+  roles:
+    - { role: audit_db, tags: [audit_db] }
+
+- name: Report findings
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: true
+  roles:
+    - { role: audit_report, tags: [always] }

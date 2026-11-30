@@ -1,0 +1,94 @@
+---
+- name: Read passwd database
+  ansible.builtin.command: getent passwd
+  register: audit_passwd
+  changed_when: false
+  check_mode: false
+
+- name: Read shadow database
+  ansible.builtin.command: getent shadow
+  register: audit_shadow
+  changed_when: false
+  check_mode: false
+
+- name: Find NOPASSWD sudo rules
+  ansible.builtin.shell: grep -rEn '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d || true
+  register: audit_nopasswd
+  changed_when: false
+  check_mode: false
+
+- name: Find sudoers files with loose permissions
+  ansible.builtin.command: find /etc/sudoers /etc/sudoers.d -type f ! -perm 0440 ! -perm 0400
+  register: audit_sudoers_perms
+  changed_when: false
+  check_mode: false
+
+- name: Find authorized_keys files
+  ansible.builtin.shell: find /root /home -maxdepth 3 -name authorized_keys* -type f -perm /022 2>/dev/null || true
+  register: audit_loose_keys
+  changed_when: false
+  check_mode: false
+
+- name: Check for root authorized_keys
+  ansible.builtin.stat:
+    path: /root/.ssh/authorized_keys
+  register: audit_root_keys
+
+- name: Parse accounts
+  ansible.builtin.set_fact:
+    audit_users: >-
+      {%- set out = [] -%}
+      {%- for line in audit_passwd.stdout_lines -%}
+      {%- set f = line.split(':') -%}
+      {%- set _ = out.append({'name': f[0], 'uid': f[2] | int, 'shell': f[6]}) -%}
+      {%- endfor -%}
+      {{ out }}
+    audit_nopasswd_rules: >-
+      {%- set out = [] -%}
+      {%- for line in audit_nopasswd.stdout_lines -%}
+      {%- set rule = line.split(':', 2)[2] | trim -%}
+      {%- set _ = out.append({'principal': rule.split()[0], 'rule': rule, 'file': line.split(':')[0]}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Record account findings
+  ansible.builtin.include_role:
+    name: audit_common
+    tasks_from: record
+  vars:
+    audit_checks: >-
+      {%- set out = [] -%}
+      {%- for u in audit_users if u.uid == 0 and u.name != 'root' -%}
+      {%- set _ = out.append({'id': 'accounts.extra_uid0', 'severity': 'high',
+          'failed': true, 'msg': 'Account ' ~ u.name ~ ' has UID 0'}) -%}
+      {%- endfor -%}
+      {%- for line in audit_shadow.stdout_lines if line.split(':')[1] == '' -%}
+      {%- set _ = out.append({'id': 'accounts.empty_password', 'severity': 'high',
+          'failed': true, 'msg': 'Account ' ~ line.split(':')[0] ~ ' has an empty password'}) -%}
+      {%- endfor -%}
+      {%- for u in audit_users if 0 < u.uid < 1000 and u.shell not in audit_nologin_shells
+          and u.name not in audit_allowed_system_shell_users -%}
+      {%- set _ = out.append({'id': 'accounts.system_login_shell', 'severity': 'medium',
+          'failed': true, 'msg': 'System account ' ~ u.name ~ ' has login shell ' ~ u.shell}) -%}
+      {%- endfor -%}
+      {%- if (audit_users | map(attribute='uid') | list | length) != (audit_users | map(attribute='uid') | unique | list | length) -%}
+      {%- set _ = out.append({'id': 'accounts.duplicate_uid', 'severity': 'medium',
+          'failed': true, 'msg': 'Duplicate UIDs found in /etc/passwd'}) -%}
+      {%- endif -%}
+      {%- for r in audit_nopasswd_rules if r.principal not in audit_allowed_nopasswd_principals -%}
+      {%- set _ = out.append({'id': 'accounts.nopasswd_sudo', 'severity': 'high',
+          'failed': true, 'msg': 'Unexpected NOPASSWD sudo rule in ' ~ r.file ~ ': ' ~ r.rule}) -%}
+      {%- endfor -%}
+      {%- for p in audit_sudoers_perms.stdout_lines -%}
+      {%- set _ = out.append({'id': 'accounts.sudoers_permissions', 'severity': 'medium',
+          'failed': true, 'msg': p ~ ' should be mode 0440'}) -%}
+      {%- endfor -%}
+      {%- for p in audit_loose_keys.stdout_lines -%}
+      {%- set _ = out.append({'id': 'accounts.writable_authorized_keys', 'severity': 'high',
+          'failed': true, 'msg': p ~ ' is group or world writable'}) -%}
+      {%- endfor -%}
+      {%- if audit_root_keys.stat.exists -%}
+      {%- set _ = out.append({'id': 'accounts.root_authorized_keys', 'severity': 'medium',
+          'failed': true, 'msg': '/root/.ssh/authorized_keys exists'}) -%}
+      {%- endif -%}
+      {{ out }}
