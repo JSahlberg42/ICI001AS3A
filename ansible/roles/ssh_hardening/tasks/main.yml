@@ -5,10 +5,38 @@
     regexp: '^PasswordAuthentication'
     line: 'PasswordAuthentication no'
   notify: Restart ssh
-  
+
 - name: Disable root login
   lineinfile:
     path: /etc/ssh/sshd_config
     regexp: '^PermitRootLogin'
     line: 'PermitRootLogin no'
+  notify: Restart ssh
+
+- name: Disable empty passwords
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^PermitEmptyPasswords'
+    line: 'PermitEmptyPasswords no'
+  notify: Restart ssh
+
+- name: Enforce client alive interval
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^ClientAliveInterval'
+    line: 'ClientAliveInterval 300'
+  notify: Restart ssh
+
+- name: Limit SSH key ciphers to modern algorithms
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^Ciphers'
+    line: 'Ciphers aes256-ctr,aes192-ctr,aes128-ctr'
+  notify: Restart ssh
+
+- name: Limit SSH key exchange algorithms to modern ones
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^KexAlgorithms'
+    line: 'KexAlgorithms curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256'
   notify: Restart ssh
