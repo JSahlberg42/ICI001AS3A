@@ -38,5 +38,5 @@
   lineinfile:
     path: /etc/ssh/sshd_config
     regexp: '^KexAlgorithms'
-    line: 'KexAlgorithms curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256'
+    line: 'KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256'
   notify: Restart ssh
