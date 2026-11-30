@@ -1,0 +1,76 @@
+---
+- name: List listening sockets
+  ansible.builtin.command: ss -H -tulnp
+  register: audit_ss
+  changed_when: false
+  check_mode: false
+
+- name: Check nftables ruleset
+  ansible.builtin.command: nft list ruleset
+  register: audit_nft
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check ufw status
+  ansible.builtin.command: ufw status
+  register: audit_ufw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: "'ufw' in ansible_facts.packages"
+
+- name: Read effective sysctl values
+  ansible.builtin.command: "sysctl -e {{ audit_sysctl_expectations | map(attribute='key') | join(' ') }}"
+  register: audit_sysctl_raw
+  changed_when: false
+  check_mode: false
+
+- name: Parse listeners and sysctl values
+  ansible.builtin.set_fact:
+    audit_listeners: >-
+      {%- set out = [] -%}
+      {%- for line in audit_ss.stdout_lines -%}
+      {%- set f = line.split() -%}
+      {%- set addr, port = f[4].rsplit(':', 1) -%}
+      {%- set _ = out.append({'proto': f[0], 'addr': addr, 'port': port | int,
+          'process': (f[-1] if f | length > 6 else '')}) -%}
+      {%- endfor -%}
+      {{ out }}
+    audit_sysctl: >-
+      {%- set out = {} -%}
+      {%- for line in audit_sysctl_raw.stdout_lines -%}
+      {%- set kv = line.split(' = ', 1) -%}
+      {%- set _ = out.update({kv[0]: kv[1] | trim}) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Record network findings
+  ansible.builtin.include_role:
+    name: audit_common
+    tasks_from: record
+  vars:
+    audit_loopback_regex: "^({{ audit_loopback_prefixes | map('regex_escape') | join('|') }})"
+    audit_firewall_active: >-
+      {{ ('hook input' in audit_nft.stdout)
+         or (audit_ufw is defined and 'Status: active' in (audit_ufw.stdout | default(''))) }}
+    audit_checks: >-
+      {%- set out = [] -%}
+      {%- for l in audit_listeners if l.port not in audit_allowed_ports
+          and not (l.addr | regex_search(audit_loopback_regex)) -%}
+      {%- set _ = out.append({'id': 'net.unexpected_listener', 'severity': 'medium',
+          'failed': true, 'msg': 'Unexpected listener ' ~ l.proto ~ ' ' ~ l.addr ~ ':' ~ l.port ~ ' ' ~ l.process}) -%}
+      {%- endfor -%}
+      {%- if not audit_firewall_active -%}
+      {%- set _ = out.append({'id': 'net.no_firewall', 'severity': 'medium',
+          'failed': true, 'msg': 'No active nftables input hook or ufw firewall found'}) -%}
+      {%- endif -%}
+      {%- for p in audit_legacy_packages if p in ansible_facts.packages and p not in audit_allowed_legacy_packages -%}
+      {%- set _ = out.append({'id': 'net.legacy_package', 'severity': 'medium',
+          'failed': true, 'msg': 'Legacy network package ' ~ p ~ ' is installed'}) -%}
+      {%- endfor -%}
+      {%- for e in audit_sysctl_expectations if audit_sysctl[e.key] is defined and audit_sysctl[e.key] not in e.allowed -%}
+      {%- set _ = out.append({'id': 'net.sysctl', 'severity': e.severity,
+          'failed': true, 'msg': e.key ~ ' is ' ~ audit_sysctl[e.key] ~ ', expected ' ~ (e.allowed | join(' or '))}) -%}
+      {%- endfor -%}
+      {{ out }}

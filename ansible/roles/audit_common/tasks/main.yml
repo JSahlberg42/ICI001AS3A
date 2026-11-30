@@ -1,0 +1,20 @@
+---
+- name: Reset findings for this host
+  ansible.builtin.set_fact:
+    audit_findings: []
+
+- name: Gather package facts
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Check operating system
+  ansible.builtin.include_tasks: record.yml
+  vars:
+    audit_checks:
+      - id: os.not_debian_13
+        severity: medium
+        failed: "{{ not (ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] == '13') }}"
+        msg: "Expected Debian 13 (trixie), found {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}"

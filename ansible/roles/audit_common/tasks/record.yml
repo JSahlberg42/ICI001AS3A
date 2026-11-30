@@ -1,0 +1,7 @@
+---
+# Input: audit_checks, a list of {id, severity, failed, msg}. Entries with failed=true become findings.
+- name: Record findings
+  ansible.builtin.set_fact:
+    audit_findings: >-
+      {{ (audit_findings | default([]))
+         + (audit_checks | selectattr('failed') | map('combine', {'host': inventory_hostname}) | list) }}

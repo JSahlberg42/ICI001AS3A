@@ -1,0 +1,60 @@
+---
+- name: Read apt sources
+  ansible.builtin.shell: cat /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null | grep -vE '^\s*#' || true
+  register: audit_apt_sources
+  changed_when: false
+  check_mode: false
+
+- name: Simulate pending upgrades
+  ansible.builtin.command: apt-get -s upgrade
+  register: audit_apt_simulate
+  changed_when: false
+  check_mode: false
+
+- name: Read unattended-upgrades setting
+  ansible.builtin.command: apt-config dump APT::Periodic::Unattended-Upgrade
+  register: audit_unattended
+  changed_when: false
+  check_mode: false
+
+- name: Check reboot-required marker
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: audit_reboot_required
+
+- name: Record package findings
+  ansible.builtin.include_role:
+    name: audit_common
+    tasks_from: record
+  vars:
+    audit_pending: "{{ audit_apt_simulate.stdout_lines | select('match', '^Inst ') | list }}"
+    audit_pending_security: "{{ audit_pending | select('search', 'Debian-Security') | list }}"
+    audit_checks:
+      - id: apt.insecure_source
+        severity: high
+        failed: "{{ audit_apt_sources.stdout is search('trusted=yes|allow-insecure|allow-downgrade-to-insecure') }}"
+        msg: An apt source disables signature verification
+      - id: apt.non_stable_suite
+        severity: medium
+        failed: "{{ audit_apt_sources.stdout is search('\\b(sid|unstable|testing|experimental|forky|bookworm|bullseye)\\b') }}"
+        msg: apt sources reference a suite other than trixie
+      - id: apt.plain_http_source
+        severity: low
+        failed: "{{ audit_apt_sources.stdout is search('http://') }}"
+        msg: An apt source uses plain http
+      - id: apt.pending_security_updates
+        severity: medium
+        failed: "{{ audit_pending_security | length > 0 }}"
+        msg: "{{ audit_pending_security | length }} security updates are pending (based on the local apt index)"
+      - id: apt.unattended_upgrades_off
+        severity: medium
+        failed: "{{ 'unattended-upgrades' not in ansible_facts.packages or '\"1\"' not in audit_unattended.stdout }}"
+        msg: Unattended security upgrades are not enabled
+      - id: apt.reboot_required
+        severity: low
+        failed: "{{ audit_reboot_required.stat.exists }}"
+        msg: A reboot is required to finish applying updates
+      - id: apt.unwanted_packages
+        severity: low
+        failed: "{{ (audit_unwanted_packages | select('in', ansible_facts.packages) | list | length) > 0 }}"
+        msg: "Unneeded tooling installed: {{ audit_unwanted_packages | select('in', ansible_facts.packages) | join(', ') }}"
