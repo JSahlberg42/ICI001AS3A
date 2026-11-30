@@ -1,0 +1,46 @@
+---
+- name: Harden filesystem and mounts
+  block:
+    - name: Apply restrictive options to temporary filesystem mounts
+      ansible.posix.mount:
+        path: "{{ item.mount }}"
+        src: "{{ item.device }}"
+        fstype: "{{ item.fstype }}"
+        opts: "{{ (item.options.split(',') + ['nodev', 'nosuid', 'noexec']) | unique | join(',') }}"
+        state: mounted
+      loop: "{{ ansible_facts.mounts | selectattr('mount', 'in', ['/tmp', '/var/tmp', '/dev/shm']) | list }}"
+
+    - name: Set secure ownership and permissions on sensitive files
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        owner: root
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: /etc/shadow, group: shadow, mode: '0640' }
+        - { path: /etc/gshadow, group: shadow, mode: '0640' }
+        - { path: /boot/grub/grub.cfg, group: root, mode: '0600' }
+      when: item.path != '/boot/grub/grub.cfg' or ansible.builtin.stat is defined
+
+    - name: Disable unused filesystem kernel modules
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/disable-unused-filesystems.conf
+        content: |
+          install cramfs /bin/false
+          blacklist cramfs
+          install squashfs /bin/false
+          blacklist squashfs
+          install udf /bin/false
+          blacklist udf
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Unload unused filesystem kernel modules when loaded
+      ansible.builtin.command: "modprobe -r {{ item }}"
+      loop:
+        - cramfs
+        - squashfs
+        - udf
+      changed_when: false
+      failed_when: false

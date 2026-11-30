@@ -6,3 +6,4 @@
     - unattended_upgrades
     - harden_kernel_and_net
     - eliminate_legacy_network_services
+    - harden_filesystem_and_mounts
