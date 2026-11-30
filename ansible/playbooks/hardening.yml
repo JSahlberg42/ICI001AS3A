@@ -7,3 +7,4 @@
     - harden_kernel_and_net
     - eliminate_legacy_network_services
     - harden_filesystem_and_mounts
+    - enable_kernel_auditing_and_persistent_logging

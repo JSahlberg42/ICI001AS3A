@@ -1,0 +1,85 @@
+---
+- name: Install audit daemon
+  ansible.builtin.package:
+    name: "{{ 'audit' if ansible_facts['os_family'] in ['RedHat', 'Suse', 'Archlinux'] else 'auditd' }}"
+    state: present
+
+- name: Create persistent journal directory
+  ansible.builtin.file:
+    path: /var/log/journal
+    state: directory
+    owner: root
+    group: systemd-journal
+    mode: '2755'
+  register: journal_directory
+
+- name: Create journald configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Configure persistent, rate-limited journaling
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/99-persistent.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Journal]
+      Storage=persistent
+      RateLimitIntervalSec=30s
+      RateLimitBurst=1000
+  register: journald_config
+
+- name: Restart journald when its configuration changes
+  ansible.builtin.service:
+    name: systemd-journald
+    state: restarted
+  when: journald_config.changed or journal_directory.changed
+
+- name: Install audit rules
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/99-privileged-activity.rules
+    owner: root
+    group: root
+    mode: '0640'
+    content: |
+      -w /usr/bin/sudo -p x -k privileged_commands
+      -w /usr/bin/su -p x -k privileged_commands
+      -w /etc/passwd -p wa -k identity_changes
+      -w /etc/shadow -p wa -k identity_changes
+      -w /etc/sudoers -p wa -k sudoers_changes
+      -a always,exit -F arch={{ 'b64' if ansible_facts['architecture'] in ['x86_64', 'aarch64', 'ppc64', 'ppc64le', 's390x', 'riscv64'] else 'b32' }} -S init_module -S finit_module -S delete_module -k kernel_modules
+  register: audit_rules
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Identify audit daemon service
+  ansible.builtin.set_fact:
+    audit_service: >-
+      {{ ansible_facts.services | dict2items
+         | selectattr('key', 'in', ['auditd.service', 'audit.service', 'auditd', 'audit'])
+         | rejectattr('value.status', 'equalto', 'not-found')
+         | map(attribute='key') | first | default('') }}
+
+- name: Report unavailable audit daemon service
+  ansible.builtin.debug:
+    msg: Audit daemon service is unavailable; audit events may not be persisted.
+  when: not audit_service
+
+- name: Enable and start audit daemon
+  ansible.builtin.service:
+    name: "{{ audit_service }}"
+    enabled: true
+    state: started
+  when: audit_service | length > 0
+  register: audit_daemon
+
+- name: Load audit rules
+  ansible.builtin.command: augenrules --load
+  when: audit_rules.changed or audit_daemon.changed
+  changed_when: true
