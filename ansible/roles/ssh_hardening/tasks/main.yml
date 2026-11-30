@@ -20,6 +20,20 @@
     line: 'PermitEmptyPasswords no'
   notify: Restart ssh
 
+- name: disable X11Forwarding
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^X11Forwarding'
+    line: 'X11Forwarding no'
+  notify: Restart ssh
+
+- name: Set MaxAuthTries to 4
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^MaxAuthTries'
+    line: 'MaxAuthTries 4'
+  notify: Restart ssh
+
 - name: Enforce client alive interval
   lineinfile:
     path: /etc/ssh/sshd_config
