@@ -14,17 +14,25 @@
     state: started
     enabled: true
 
-- name: replace default web page and set permissions to world-writable
+- name: add new group called gurus
+  become: true
+  ansible.builtin.group:
+    name: gurus
+    state: present
+
+- name: replace default web page and set permissions to be writable for gurus group
   become: true
   ansible.builtin.copy:
     src: "index.html"
     dest: "/var/www/html/index.html"
-    mode: '0666'
+    mode: '0664'
+    group: gurus
   notify: restart nginx service
 
-- name: replace default web root directory permission to world-writable
+- name: replace default web root directory permission to be writable for gurus group
   become: true
   ansible.builtin.file:
     path: "/var/www/html"
-    mode: '0777'
+    mode: '0775'
+    group: gurus
   notify: restart nginx service

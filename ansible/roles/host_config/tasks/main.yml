@@ -13,6 +13,9 @@
     dest: /etc/sudoers.d/sudoless
     content: "%sudoless ALL=(ALL) NOPASSWD: ALL"
     validate: 'visudo -cf %s'
+    owner: root
+    group: root
+    mode: '0440'
   become: true
 
 - name: Create REMINDER.txt file in /tmp
@@ -25,5 +28,5 @@
     path: /tmp/REMINDER.txt
     owner: root
     group: sudoless
-    mode: '0666'  # -rw-rw-rw- everyone can read and write!
+    mode: '0664'  # -rw-rw-r-- owner and group can read and write, others can read
   become: true
