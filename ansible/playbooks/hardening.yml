@@ -1,7 +1,6 @@
 ---
 - hosts: all
   become: true
-  tasks:
-    - name: Disable root login
-      include_role:
-        name: disable_root_login
+  roles:
+    - disable_root_login
+    - disable_password_authentication
